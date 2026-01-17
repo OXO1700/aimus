@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>J-POP COMPOSER PRO: Studio Rack Edition</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/midi-writer-js@2.1.4/browser/midi-writer.min.js"></script>
+<style>
+    :root { --bg:#121214; --panel:#1e1e24; --acc:#00ff9d; --acc2:#ff0055; --text:#eee; --led-off:#333; }
+    body { background:var(--bg); color:var(--text); font-family:'Menlo', 'Consolas', monospace; margin:0; height:100vh; overflow:hidden; display:flex; flex-direction:column; }
+    
+    /* Studio Layout */
+    .rack-mount { display:grid; grid-template-rows: auto 1fr auto; height:100%; }
+    
+    /* Header */
+    header { padding:15px; border-bottom:2px solid #333; background:#18181b; display:flex; justify-content:space-between; align-items:center; }
+    h1 { margin:0; font-size:1.2rem; color:var(--acc); text-transform:uppercase; letter-spacing:3px; }
+    .status-display { font-size:0.8rem; color:var(--acc2); }
+
+    /* Main Mixer Area */
+    .mixer-view { display:flex; gap:10px; padding:20px; overflow-x:auto; background:#101012; align-items:center; justify-content:center; }
+    .channel-strip { width:80px; height:300px; background:#25252b; border-radius:4px; display:flex; flex-direction:column; align-items:center; padding:10px 0; border:1px solid #333; position:relative; }
+    .fader-track { flex:1; width:6px; background:#000; border-radius:3px; position:relative; margin:10px 0; }
+    .fader-knob { width:20px; height:30px; background:#444; position:absolute; left:-7px; bottom:50%; border-radius:2px; box-shadow:0 2px 5px #000; border-top:1px solid #666; transition: bottom 0.2s; }
+    .meter { width:10px; height:100px; background:#111; margin-bottom:10px; display:flex; flex-direction:column-reverse; gap:1px; }
+    .meter-seg { width:100%; height:4px; background:var(--led-off); }
+    .meter-seg.on { background:var(--acc); box-shadow:0 0 5px var(--acc); }
+    .lbl { font-size:0.6rem; color:#888; text-transform:uppercase; margin-top:5px; font-weight:bold; }
+
+    /* Controls */
+    .control-panel { background:#1e1e24; padding:20px; border-top:1px solid #333; display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:15px; font-size:0.75rem; overflow-y:auto; max-height:250px; }
+    .knob-group { display:flex; flex-direction:column; gap:5px; }
+    select, input[type=range], input[type=number] { background:#000; border:1px solid #444; color:var(--acc); padding:5px; font-family:monospace; width:100%; box-sizing:border-box; }
+    input[type=range] { accent-color: var(--acc); }
+
+    /* Action Bar */
+    .transport { grid-column: 1 / -1; display:flex; gap:10px; margin-top:10px; border-top:1px solid #333; padding-top:15px; }
+    button { flex:1; padding:12px; background:#333; border:1px solid #555; color:#fff; font-family:monospace; font-weight:bold; cursor:pointer; transition:0.2s; text-transform:uppercase; }
+    button:hover { background:#444; border-color:#888; }
+    button.primary { background:var(--acc); color:#000; border:none; box-shadow:0 0 10px rgba(0, 255, 157, 0.2); }
+    button.export { background:var(--acc2); border:none; }
+
+    .active-light { width:8px; height:8px; background:#333; border-radius:50%; margin-bottom:5px; transition:0.1s; }
+    .active-light.lit { background:var(--acc); box-shadow:0 0 8px var(--acc); }
+
+</style>
+</head>
+<body>
+
+<div class="rack-mount">
+    <header>
+        <div>
+            <h1>J-Pop Studio</h1>
+            <span style="font-size:0.7rem; color:#666;">VER 5.2 // ERROR FIXED</span>
+        </div>
+        <div id="status" class="status-display">SYSTEM IDLE</div>
+    </header>
+
+    <div class="mixer-view" id="mixer">
+        </div>
+
+    <div class="control-panel">
+        <div class="knob-group"><label>BPM</label><input type="number" id="bpm" value="138" min="60" max="200"></div>
+        <div class="knob-group"><label>KEY</label><select id="key"><option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option></select></div>
+        <div class="knob-group"><label>SCALE</label><select id="scale"><option value="major">Major (Bright)</option><option value="minor">Minor (Emotional)</option></select></div>
+        
+        <div class="knob-group">
+            <label>CHORD STYLE</label>
+            <select id="progression-style">
+                <option value="royal">王道 (Royal)</option>
+                <option value="canon">カノン (Canon)</option>
+                <option value="komuro">小室 (Komuro)</option>
+                <option value="just">Just the Two of Us</option>
+                <option value="emo">Emo/Pop-Punk</option>
+                <option value="shibuya">Shibuya-kei (7th)</option>
+                <option value="ballad">Power Ballad</option>
+            </select>
+        </div>
+
+        <div class="knob-group"><label>SONG LENGTH</label><select id="structure"><option value="short">TV Size (1:30)</option><option value="full">Full Song (3:30)</option></select></div>
+        <div class="knob-group"><label>ARRANGEMENT</label><select id="arr-density"><option value="band">Band (Gt/Ba/Dr)</option><option value="orchestra">Orchestra (+Strings)</option><option value="full">Full Production (+Brass)</option></select></div>
+        
+        <div class="transport">
+            <button id="btn-play" class="primary">▶ GENERATE & PLAY</button>
+            <button id="btn-stop">■ STOP</button>
+            <button id="btn-midi" class="export">↓ MIDI EXPORT</button>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * J-POP STUDIO PRO ENGINE (BUG FIX EDITION)
+ */
+
+// --- 1. CONFIG & STATE ---
+const INSTRUMENTS = ['Drums', 'Bass', 'Guitar', 'Piano', 'Strings', 'Brass', 'Lead'];
+let songData = null; 
+
+// --- 2. AUDIO ENGINE (TONE.JS) ---
+const Audio = {
+    synths: {},
+    meters: {},
+    isInitialized: false,
+    
+    async init() {
+        if(this.isInitialized) return; 
+        
+        // ユーザーアクション後にStartを呼ぶ
+        await Tone.start();
+        console.log("Audio Context Started");
+        
+        // Master Bus
+        const masterComp = new Tone.Compressor({ ratio: 4, threshold: -24, release: 0.25 }).toDestination();
+        const reverb = new Tone.Reverb({ decay: 2.5, wet: 0.2 }).connect(masterComp);
+        
+        // 1. DRUMS
+        const drumBus = new Tone.Gain(1).connect(masterComp);
+        this.synths.Drums = {
+            kick: new Tone.MembraneSynth({ pitchDecay:0.05, octaves:4 }).connect(drumBus),
+            snare: new Tone.NoiseSynth({ noise:{type:'pink'}, envelope:{attack:0.001, decay:0.2, sustain:0} }).connect(reverb).connect(drumBus),
+            hihat: new Tone.MetalSynth({ frequency:200, envelope:{attack:0.001, decay:0.05, release:0.05}, harmonicity:5.1, modulationIndex:32, volume:-15 }).connect(reverb).connect(drumBus),
+            crash: new Tone.MetalSynth({ frequency:300, envelope:{attack:0.001, decay:1, release:3}, harmonicity:5.1, modulationIndex:64, volume:-8 }).connect(reverb).connect(drumBus)
+        };
+        this.attachMeter('Drums', drumBus);
+
+        // 2. BASS (Fix: "fm sawtooth" -> "fmsawtooth")
+        this.synths.Bass = new Tone.MonoSynth({
+            oscillator: { type: "fmsawtooth", modulationType: "square", modulationIndex: 2 },
+            envelope: { attack: 0.02, decay: 0.3, sustain: 0.8, release: 0.5 },
+            filterEnvelope: { attack: 0.02, decay: 0.5, sustain: 0.5, baseFrequency: 200, octaves: 3 },
+            volume: -4
+        }).connect(masterComp);
+        this.attachMeter('Bass', this.synths.Bass);
+
+        // 3. GUITAR
+        const dist = new Tone.Distortion(0.4).connect(reverb);
+        this.synths.Guitar = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "sawtooth" },
+            envelope: { attack: 0.01, decay: 0.1, sustain: 0.3, release: 0.1 },
+            volume: -10
+        }).connect(dist);
+        this.attachMeter('Guitar', this.synths.Guitar);
+
+        // 4. PIANO
+        this.synths.Piano = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "fatsine", count: 3, spread: 20 },
+            envelope: { attack: 0.02, decay: 0.3, sustain: 0.4, release: 1.2 },
+            volume: -5
+        }).connect(reverb);
+        this.attachMeter('Piano', this.synths.Piano);
+
+        // 5. STRINGS
+        this.synths.Strings = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "fatcustom", partials: [0,1,0,0.5], count: 3, spread: 30 },
+            envelope: { attack: 0.4, decay: 0.5, sustain: 1, release: 2 },
+            volume: -12
+        }).connect(reverb);
+        this.attachMeter('Strings', this.synths.Strings);
+
+        // 6. BRASS
+        const brassFilter = new Tone.Filter(2000, "lowpass").connect(reverb);
+        this.synths.Brass = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "sawtooth" },
+            envelope: { attack: 0.05, decay: 0.1, sustain: 0.7, release: 0.5 },
+            volume: -8
+        }).connect(brassFilter);
+        this.attachMeter('Brass', this.synths.Brass);
+
+        // 7. LEAD VOCAL
+        const delay = new Tone.PingPongDelay("8n.", 0.2).connect(reverb);
+        this.synths.Lead = new Tone.MonoSynth({
+            oscillator: { type: "sawtooth" },
+            envelope: { attack: 0.05, decay: 0.2, sustain: 0.6, release: 0.5 },
+            portamento: 0.05,
+            volume: -6
+        }).connect(delay);
+        this.attachMeter('Lead', this.synths.Lead);
+
+        this.isInitialized = true;
+    },
+
+    attachMeter(name, node) {
+        this.meters[name] = new Tone.Meter({ smoothing: 0.8 });
+        node.connect(this.meters[name]);
+    }
+};
+
+// --- 3. UI BUILDER ---
+function buildMixer() {
+    const container = document.getElementById('mixer');
+    container.innerHTML = ''; 
+    INSTRUMENTS.forEach(inst => {
+        const div = document.createElement('div');
+        div.className = 'channel-strip';
+        div.innerHTML = `
+            <div class="active-light" id="led-${inst}"></div>
+            <div class="meter" id="meter-${inst}">
+                ${Array(15).fill('<div class="meter-seg"></div>').join('')}
+            </div>
+            <div class="fader-track"><div class="fader-knob"></div></div>
+            <div class="lbl">${inst}</div>
+        `;
+        container.appendChild(div);
+    });
+}
+buildMixer();
+
+// --- 4. COMPOSER LOGIC ---
+const Theory = {
+    progressions: {
+        royal:  ['IV', 'V', 'iii', 'vi', 'IV', 'V', 'I', 'I'],
+        canon:  ['I', 'V', 'vi', 'iii', 'IV', 'I', 'IV', 'V'],
+        komuro: ['vi', 'IV', 'V', 'I', 'vi', 'IV', 'V', 'I'],
+        just:   ['IV', 'iii', 'vi', 'vi', 'ii', 'V', 'I', 'I7'],
+        emo:    ['IV', 'IV', 'I', 'I', 'vi', 'V', 'IV', 'IV'],
+        shibuya:['ii', 'V', 'iii', 'vi', 'ii', 'V', 'I', 'I7'],
+        ballad: ['I', 'I', 'vi', 'vi', 'IV', 'IV', 'V', 'V']
+    },
+    
+    getScale(root, type) {
+        const notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+        const rootIdx = notes.indexOf(root);
+        const intervals = type === 'major' ? [0,2,4,5,7,9,11] : [0,2,3,5,7,8,10];
+        return intervals.map(i => notes[(rootIdx + i) % 12]);
+    },
+
+    getChord(degreeStr, scaleNotes, octave) {
+        const degreeMap = {'I':0, 'ii':1, 'II':1, 'iii':2, 'III':2, 'IV':3, 'iv':3, 'V':4, 'v':4, 'vi':5, 'VI':5, 'vii':6};
+        let cleanDeg = degreeStr.replace('7','');
+        let is7th = degreeStr.includes('7');
+        let rootIndex = degreeMap[cleanDeg] || 0;
+        
+        let indices = [rootIndex, rootIndex+2, rootIndex+4];
+        if(is7th) indices.push(rootIndex+6);
+
+        return indices.map(i => {
+            const note = scaleNotes[i % 7];
+            const octShift = Math.floor(i / 7);
+            return note + (octave + octShift);
+        });
+    }
+};
+
+const Composer = {
+    compose() {
+        const bpm = parseInt(document.getElementById('bpm').value);
+        const key = document.getElementById('key').value;
+        const scaleType = document.getElementById('scale').value;
+        const style = document.getElementById('progression-style').value;
+        const lengthMode = document.getElementById('structure').value;
+        const densityMode = document.getElementById('arr-density').value;
+
+        const scaleNotes = Theory.getScale(key, scaleType);
+        const prog = Theory.progressions[style];
+
+        let structure = [];
+        if (lengthMode === 'short') {
+            structure = [
+                { type: 'Intro', bars: 4 },
+                { type: 'A', bars: 8 },
+                { type: 'B', bars: 8 },
+                { type: 'Chorus', bars: 16 },
+                { type: 'Outro', bars: 4 }
+            ];
+        } else {
+            structure = [
+                { type: 'Intro', bars: 8 },
+                { type: 'A', bars: 8 },
+                { type: 'A', bars: 8 },
+                { type: 'B', bars: 8 },
+                { type: 'Chorus', bars: 16 },
+                { type: 'GuitarSolo', bars: 8 },
+                { type: 'Chorus', bars: 16 },
+                { type: 'Outro', bars: 8 }
+            ];
+        }
+
+        const trackData = {
+            bpm: bpm,
+            tracks: {}
+        };
+        INSTRUMENTS.forEach(i => trackData.tracks[i] = []);
+
+        let globalBar = 0;
+
+        structure.forEach(section => {
+            const isChorus = section.type === 'Chorus';
+            const hasStrings = (densityMode !== 'band' && (section.type === 'B' || isChorus || section.type === 'Intro'));
+            const hasBrass = (densityMode === 'full' && isChorus);
+            
+            for (let b = 0; b < section.bars; b++) {
+                const barNum = globalBar + b;
+                const deg = prog[b % prog.length];
+
+                // Chords
+                const chordMid = Theory.getChord(deg, scaleNotes, 4);
+                const chordHi = Theory.getChord(deg, scaleNotes, 5);
+                
+                // 1. PIANO
+                if (section.type === 'Intro' || section.type === 'A') {
+                    trackData.tracks.Piano.push({ time: `${barNum}:0:0`, notes: chordMid, dur: '1m', vel: 0.6 });
+                } else {
+                    [0, 1, 2, 3].forEach(beat => {
+                         trackData.tracks.Piano.push({ time: `${barNum}:${beat}:0`, notes: chordMid, dur: '8n', vel: 0.7 });
+                    });
+                }
+
+                // 2. GUITAR
+                if (section.type !== 'Intro') {
+                    const powerChord = [chordMid[0], chordMid[2]];
+                    if (isChorus) {
+                        for(let i=0; i<8; i++) {
+                            trackData.tracks.Guitar.push({ time: `${barNum}:0:${i*2}`, notes: powerChord, dur: '16n', vel: 0.8 });
+                        }
+                    } else if (section.type === 'B') {
+                        trackData.tracks.Guitar.push({ time: `${barNum}:0:0`, notes: powerChord, dur: '4n', vel: 0.6 });
+                    }
+                }
+
+                // 3. BASS
+                let bassNote = chordMid[0]; 
+                const bassMatch = bassNote.match(/([A-G]#?)(-?[0-9])/);
+                if(bassMatch) {
+                    bassNote = bassMatch[1] + (parseInt(bassMatch[2]) - 2); 
+                }
+
+                if (section.type !== 'Intro') {
+                    const pattern = isChorus ? [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] : [0, 2.5, 3];
+                    pattern.forEach(p => {
+                        const beat = Math.floor(p);
+                        const sixteenth = (p % 1) * 4;
+                        trackData.tracks.Bass.push({ time: `${barNum}:${beat}:${sixteenth}`, notes: bassNote, dur: '8n', vel: 0.9 });
+                    });
+                }
+
+                // 4. STRINGS
+                if (hasStrings) {
+                    trackData.tracks.Strings.push({ time: `${barNum}:0:0`, notes: chordHi, dur: '1m', vel: 0.5 });
+                }
+
+                // 5. BRASS
+                if (hasBrass) {
+                    trackData.tracks.Brass.push({ time: `${barNum}:0:0`, notes: chordMid, dur: '8n', vel: 0.8 });
+                    trackData.tracks.Brass.push({ time: `${barNum}:1:2`, notes: chordMid, dur: '16n', vel: 0.8 });
+                }
+
+                // 6. DRUMS
+                if (section.type !== 'Intro') {
+                    const kickPattern = (isChorus || section.type==='B') ? [0,1,2,3] : [0,2];
+                    kickPattern.forEach(k => trackData.tracks.Drums.push({ inst:'kick', time: `${barNum}:${k}:0` }));
+
+                    trackData.tracks.Drums.push({ inst:'snare', time: `${barNum}:1:0` });
+                    trackData.tracks.Drums.push({ inst:'snare', time: `${barNum}:3:0` });
+
+                    for(let i=0; i<16; i+=2) {
+                        trackData.tracks.Drums.push({ inst: isChorus?'hihat':'hihat', time: `${barNum}:0:${i}` });
+                    }
+                    
+                    if(b === 0) trackData.tracks.Drums.push({ inst:'crash', time: `${barNum}:0:0` });
+                }
+
+                // 7. LEAD
+                if (section.type !== 'Intro' && section.type !== 'Outro') {
+                    const motifDensity = isChorus ? 0.8 : 0.4;
+                    for(let s=0; s<16; s++) {
+                        if (Math.random() < motifDensity) {
+                            const isChordTone = Math.random() > 0.3;
+                            let n;
+                            if(isChordTone) {
+                                n = chordMid[Math.floor(Math.random()*chordMid.length)];
+                            } else {
+                                n = scaleNotes[Math.floor(Math.random()*7)] + "4";
+                            }
+                            if(isChorus) n = n.replace('4', '5');
+                            trackData.tracks.Lead.push({ time: `${barNum}:0:${s}`, notes: n, dur: '16n', vel: 0.8 });
+                        }
+                    }
+                }
+            }
+            globalBar += section.bars;
+        });
+
+        return { data: trackData, length: globalBar };
+    }
+};
+
+// --- 5. PLAYBACK & EXPORT ---
+
+const Player = {
+    isPlaying: false,
+    
+    play(song) {
+        Tone.Transport.stop();
+        Tone.Transport.cancel();
+        
+        Tone.Transport.bpm.value = song.data.bpm;
+
+        Object.keys(song.data.tracks).forEach(trackName => {
+            const events = song.data.tracks[trackName];
+            events.forEach(ev => {
+                Tone.Transport.schedule(time => {
+                    this.triggerAudio(trackName, ev, time);
+                    this.triggerVisual(trackName);
+                }, ev.time);
+            });
+        });
+
+        Tone.Transport.start();
+        Tone.Transport.stop(`+${song.length}m`); 
+        
+        this.isPlaying = true;
+        document.getElementById('status').innerText = "PLAYING >> " + song.data.bpm + " BPM";
+        document.getElementById('status').style.color = "var(--acc)";
+    },
+
+    triggerAudio(trackName, ev, time) {
+        if (trackName === 'Drums') {
+            Audio.synths.Drums[ev.inst].triggerAttackRelease(ev.inst==='kick'?'C1':undefined, "8n", time);
+        } else {
+            const synth = Audio.synths[trackName];
+            if(synth) synth.triggerAttackRelease(ev.notes, ev.dur, time, ev.vel);
+        }
+    },
+
+    triggerVisual(trackName) {
+        const led = document.getElementById(`led-${trackName}`);
+        if(led) {
+            led.classList.add('lit');
+            setTimeout(() => led.classList.remove('lit'), 100);
+        }
+    },
+
+    exportMIDI(song) {
+        if(!song) return alert("Generate a song first!");
+        
+        const tracks = [];
+        const midiMap = { 'Piano':1, 'Bass':34, 'Guitar':30, 'Strings':49, 'Brass':62, 'Lead':81, 'Drums':0 };
+
+        const getTicks = (dur) => {
+            if(dur === '16n') return 32;
+            if(dur === '8n') return 64;
+            if(dur === '4n') return 128;
+            if(dur === '1m') return 512;
+            return 128;
+        };
+
+        Object.keys(song.data.tracks).forEach(trackName => {
+            const track = new MidiWriter.Track();
+            track.addTrackName(trackName);
+            
+            if (trackName !== 'Drums') {
+                track.addEvent(new MidiWriter.ProgramChangeEvent({ instrument: midiMap[trackName] }));
+            }
+
+            const events = song.data.tracks[trackName];
+            events.sort((a,b) => {
+               const getTick = t => { const p = t.split(':').map(Number); return p[0]*16 + p[1]*4 + p[2]; };
+               return getTick(a.time) - getTick(b.time);
+            });
+
+            events.forEach(ev => {
+                const p = ev.time.split(':').map(Number);
+                const startTick = (p[0]*128*4) + (p[1]*128) + (p[2]*32);
+                
+                let pitch = ev.notes;
+                let channel = 1;
+                
+                if (trackName === 'Drums') {
+                    channel = 10; 
+                    if (ev.inst === 'kick') pitch = 36;
+                    else if (ev.inst === 'snare') pitch = 38;
+                    else if (ev.inst === 'hihat') pitch = 42;
+                    else if (ev.inst === 'crash') pitch = 49;
+                    else pitch = 42;
+                }
+
+                const durationTicks = 'T' + getTicks(ev.dur || '8n');
+
+                try {
+                    track.addEvent(new MidiWriter.NoteEvent({
+                        pitch: pitch,
+                        duration: durationTicks,
+                        velocity: (ev.vel || 0.8) * 100,
+                        startTick: startTick,
+                        channel: channel
+                    }));
+                } catch(e) { console.error(e); }
+            });
+            tracks.push(track);
+        });
+
+        const writer = new MidiWriter.Writer(tracks);
+        const blob = new Blob([writer.buildFile()], {type: "audio/midi"});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = "jpop_studio_export.mid";
+        a.click();
+    }
+};
+
+// --- 6. VISUALIZER LOOP ---
+function updateMeters() {
+    requestAnimationFrame(updateMeters);
+    if (!Audio.isInitialized) return;
+
+    INSTRUMENTS.forEach(inst => {
+        let val = -100;
+        try {
+            if (Audio.meters[inst]) {
+                val = Audio.meters[inst].getValue();
+            }
+        } catch(e) {}
+        
+        if (val === -Infinity || isNaN(val)) val = -100;
+        let percent = Math.max(0, (val + 60) / 60 * 100);
+        
+        const meterId = `meter-${inst}`;
+        const container = document.getElementById(meterId);
+        if(!container) return;
+
+        const segs = container.getElementsByClassName('meter-seg');
+        const activeCount = Math.floor((percent / 100) * 15);
+        
+        for(let i=0; i < segs.length; i++) {
+            if (i < activeCount) segs[i].classList.add('on');
+            else segs[i].classList.remove('on');
+        }
+    });
+}
+
+// --- 7. BINDINGS ---
+document.getElementById('btn-play').addEventListener('click', async () => {
+    try {
+        await Audio.init(); 
+        updateMeters();
+        const result = Composer.compose();
+        songData = result;
+        Player.play(result);
+    } catch(e) {
+        console.error("Playback Error:", e);
+        alert("Audio Init Failed: Check console");
+    }
+});
+
+document.getElementById('btn-stop').addEventListener('click', () => {
+    Tone.Transport.stop();
+    Object.values(Audio.synths).forEach(s => {
+        if(s.releaseAll) s.releaseAll();
+    });
+    document.getElementById('status').innerText = "STOPPED";
+    document.getElementById('status').style.color = "#666";
+    document.querySelectorAll('.active-light').forEach(l => l.classList.remove('lit'));
+});
+
+document.getElementById('btn-midi').addEventListener('click', () => {
+    Player.exportMIDI(songData);
+});
+
+</script>
+</body>
+</html>
